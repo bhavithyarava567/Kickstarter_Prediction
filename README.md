@@ -18,7 +18,7 @@ The project replicates and extends the approach from a research paper analyzing 
 ---
 
 ## 📦 Dataset
-- **Source:** Kaggle Kickstarter dataset (~220,000 campaigns)  
+- **Source:** Kaggle Kickstarter dataset (~220,000 campaigns) (ks-projects-201801.csv)
 - **Features Used:**  
   - Project goal (USD converted)  
   - Category, Main Category, Country, Currency  
