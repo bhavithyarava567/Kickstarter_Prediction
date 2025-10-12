@@ -1,0 +1,34 @@
+{
+  "LightGBM": {
+    "model": "LightGBM",
+    "accuracy": 0.7108730390038491,
+    "f1": 0.621724323826805,
+    "precision": 0.6591758211119165,
+    "recall": 0.5882996989076069,
+    "roc_auc": 0.7785669632206302
+  },
+  "RandomForest": {
+    "model": "RandomForest",
+    "accuracy": 0.6460709727344904,
+    "f1": 0.6065271555143403,
+    "precision": 0.5503893259793982,
+    "recall": 0.6754174235449275,
+    "roc_auc": 0.7088946499781401
+  },
+  "LogisticRegression": {
+    "model": "LogisticRegression",
+    "accuracy": 0.6499703526526839,
+    "f1": 0.6071488996920716,
+    "precision": 0.5552713018361873,
+    "recall": 0.6697190633787046,
+    "roc_auc": 0.7112676591006771
+  },
+  "Ensemble": {
+    "model": "Ensemble",
+    "accuracy": 0.696843311256947,
+    "f1": 0.6328550041990726,
+    "precision": 0.6193834278362796,
+    "recall": 0.6469256227138129,
+    "roc_auc": 0.7604952289244088
+  }
+}
