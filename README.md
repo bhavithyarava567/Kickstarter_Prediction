@@ -73,3 +73,7 @@ LightGBM achieved the best individual performance, while the ensemble improved s
 bash
 git clone https://github.com/bhavithyarava567/Kickstarter_Prediction.git
 cd Kickstarter_Prediction
+```
+### **2️⃣Run the Script**
+```
+python main_kickstarter.py
