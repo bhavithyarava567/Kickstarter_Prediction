@@ -198,7 +198,7 @@ def balance_and_scale(X_train, y_train, X_test, scaler=None, smote=True):
 
     if smote:
         logger.info("Applying SMOTE to training data for balancing...")
-        sm = SMOTE(random_state=42, n_jobs=-1)
+        sm = SMOTE(random_state=42)
         X_res, y_res = sm.fit_resample(X_train_scaled, y_train)
         logger.info("After SMOTE, training set shape: %s", X_res.shape)
         return X_res, y_res, X_test_scaled, scaler
@@ -237,9 +237,10 @@ def evaluate_model(name, model, X_test, y_test):
         "roc_auc": float(roc) if roc is not None else None
     }
 
-def optuna_tune_lgb(X, y, n_trials=10):
+def optuna_tune_lgb(X, y, n_trials=10, device="cpu"):
     """
     Optuna objective function for LGBM hyperparameter tuning.
+    On device="cuda" LightGBM trains on the GPU and CV folds run sequentially (one GPU).
     Returns best_params found.
     """
     def objective(trial):
@@ -255,10 +256,11 @@ def optuna_tune_lgb(X, y, n_trials=10):
             "reg_lambda": trial.suggest_float("reg_lambda", 1e-6, 0.2, log=True),
             "random_state": 42,
             "n_jobs": -1,
+            "device_type": device,
         }
         model = LGBMClassifier(**params)
         cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
-        score = cross_val_score(model, X, y, cv=cv, scoring="roc_auc", n_jobs=-1)
+        score = cross_val_score(model, X, y, cv=cv, scoring="roc_auc", n_jobs=1 if device == "cuda" else -1)
         return float(score.mean())
 
     study = optuna.create_study(direction="maximize")
@@ -268,7 +270,7 @@ def optuna_tune_lgb(X, y, n_trials=10):
     logger.info("Optuna best params: %s", study.best_params)
     return study.best_params
 
-def train_and_evaluate(X_res, y_res, X_test, y_test, save_models=True, optuna_trials=10):
+def train_and_evaluate(X_res, y_res, X_test, y_test, save_models=True, optuna_trials=10, device="cpu"):
     """
     Train LR, RF and LightGBM (with optuna tuning), create an ensemble, evaluate and return metrics dict.
     """
@@ -278,8 +280,8 @@ def train_and_evaluate(X_res, y_res, X_test, y_test, save_models=True, optuna_tr
     # -------------------------
     # LightGBM with Optuna tuning
     # -------------------------
-    best_params = optuna_tune_lgb(X_res, y_res, n_trials=optuna_trials)
-    lgb = LGBMClassifier(**best_params)
+    best_params = optuna_tune_lgb(X_res, y_res, n_trials=optuna_trials, device=device)
+    lgb = LGBMClassifier(**best_params, device_type=device)
     logger.info("Training LightGBM with best params...")
     lgb.fit(X_res, y_res)
     metrics.append(evaluate_model("LightGBM", lgb, X_test, y_test))
@@ -314,7 +316,7 @@ def train_and_evaluate(X_res, y_res, X_test, y_test, save_models=True, optuna_tr
     # -------------------------
     ensemble = VotingClassifier(
         estimators=[("lgb", lgb), ("rf", rf), ("lr", lr)],
-        voting="soft", n_jobs=-1
+        voting="soft", n_jobs=1 if device == "cuda" else -1
     )
     logger.info("Training Voting Ensemble...")
     ensemble.fit(X_res, y_res)
@@ -342,6 +344,8 @@ def parse_args():
     p.add_argument("--save_models", action="store_true", help="Save trained models to the models/ folder")
     p.add_argument("--no_smote", action="store_true", help="Disable SMOTE (useful for debugging)")
     p.add_argument("--random_state", type=int, default=42, help="Random seed")
+    p.add_argument("--device", choices=["cpu", "cuda"], default="cpu",
+                   help="Train LightGBM on the GPU (needs a CUDA build of LightGBM)")
     return p.parse_args()
 
 def main():
@@ -376,9 +380,19 @@ def main():
     X_res, y_res, X_test_scaled, scaler_used = balance_and_scale(X_train, y_train, X_test,
                                                                  scaler=None, smote=not args.no_smote)
 
+    # Save preprocessing artifacts so the models can be used for inference (e.g. the Flask demo)
+    if args.save_models:
+        ensure_dir(MODEL_OUTPUT_DIR)
+        joblib.dump(scaler_used, os.path.join(MODEL_OUTPUT_DIR, "scaler.pkl"))
+        joblib.dump(encoders, os.path.join(MODEL_OUTPUT_DIR, "encoders.pkl"))
+        with open(os.path.join(MODEL_OUTPUT_DIR, "feature_columns.json"), "w") as f:
+            json.dump(list(X.columns), f)
+        logger.info("Saved scaler, encoders and feature column order.")
+
     # 5. Train & evaluate
     metrics = train_and_evaluate(X_res, y_res, X_test_scaled, y_test,
-                                 save_models=args.save_models, optuna_trials=args.optuna_trials)
+                                 save_models=args.save_models, optuna_trials=args.optuna_trials,
+                                 device=args.device)
 
     logger.info("Pipeline finished successfully. Metrics summary:\n%s", json.dumps(metrics, indent=2))
 

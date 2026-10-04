@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kickstarter Success Predictor</title>
+  <style>
+    :root {
+      --bg: #f6f7f9; --card: #ffffff; --text: #1d2330; --muted: #646b7a; --border: #dde1e8;
+      --accent: #05ce78; --accent-dark: #039a59; --bad: #e5484d; --bar-bg: #eceff3;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #12151b; --card: #1b1f27; --text: #e8eaee; --muted: #9aa1ad; --border: #2d333e;
+        --bar-bg: #262c36;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+           font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 980px; margin: 0 auto; padding: 32px 16px 48px; }
+    header h1 { margin: 0 0 4px; font-size: 1.7rem; }
+    header p { margin: 0 0 24px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .card h2 { margin: 0 0 14px; font-size: 1.05rem; }
+    label { display: block; font-size: .85rem; font-weight: 600; margin: 12px 0 4px; }
+    input, select { width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px;
+                    background: var(--bg); color: var(--text); font: inherit; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+    .chip { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 999px;
+            padding: 5px 12px; font: inherit; font-size: .85rem; cursor: pointer; }
+    .chip:hover { border-color: var(--accent); }
+    button.primary { margin-top: 18px; width: 100%; padding: 11px; border: 0; border-radius: 8px;
+                     background: var(--accent); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    button.primary:hover { background: var(--accent-dark); }
+    .muted { color: var(--muted); font-size: .85rem; }
+    .verdict { font-size: 1.4rem; font-weight: 700; margin: 0; }
+    .verdict.good { color: var(--accent-dark); } .verdict.bad { color: var(--bad); }
+    @media (prefers-color-scheme: dark) { .verdict.good { color: var(--accent); } }
+    .big { font-size: 2.6rem; font-weight: 800; margin: 4px 0 12px; font-variant-numeric: tabular-nums; }
+    .model { margin: 10px 0; }
+    .model-head { display: flex; justify-content: space-between; font-size: .9rem; }
+    .bar { height: 8px; border-radius: 4px; background: var(--bar-bg); overflow: hidden; margin-top: 4px; }
+    .bar span { display: block; height: 100%; border-radius: 4px; }
+    .error { color: var(--bad); font-weight: 600; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 16px 0 0; font-size: .85rem; }
+    dt { color: var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Kickstarter Success Predictor</h1>
+    <p>Predicts campaign success from pre-launch information only: goal, category, location, timing and the project name.</p>
+  </header>
+
+  <div class="grid">
+    <form class="card" method="post" id="predict-form">
+      <h2>Campaign details</h2>
+      <div class="examples">
+        {% for ex in examples %}
+          <button type="button" class="chip" data-example='{{ ex | tojson }}'>{{ ex.label }}</button>
+        {% endfor %}
+      </div>
+
+      <label for="name">Project name</label>
+      <input id="name" name="name" required maxlength="200" value="{{ form.name if form else '' }}"
+             placeholder="e.g. Solar-powered backpack for hikers">
+
+      <label for="category">Category</label>
+      <select id="category" name="category" required>
+        {% for c in options.category %}
+          <option value="{{ c }}" {% if form and form.category == c %}selected{% endif %}>{{ c }}</option>
+        {% endfor %}
+      </select>
+
+      <div class="row">
+        <div>
+          <label for="country">Country</label>
+          <select id="country" name="country" required>
+            {% for c in options.country %}
+              <option value="{{ c }}" {% if (form and form.country == c) or (not form and c == 'US') %}selected{% endif %}>{{ c }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="currency">Currency</label>
+          <select id="currency" name="currency" required>
+            {% for c in options.currency %}
+              <option value="{{ c }}" {% if (form and form.currency == c) or (not form and c == 'USD') %}selected{% endif %}>{{ c }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="goal">Funding goal</label>
+          <input id="goal" name="goal" type="number" min="1" step="any" required value="{{ form.goal if form else 10000 }}">
+        </div>
+        <div>
+          <label for="duration_days">Duration (days)</label>
+          <input id="duration_days" name="duration_days" type="number" min="1" max="92" required
+                 value="{{ form.duration_days if form else 30 }}">
+        </div>
+      </div>
+
+      <label for="launch">Launch date &amp; time</label>
+      <input id="launch" name="launch" type="datetime-local" required value="{{ form.launch if form else default_launch }}">
+
+      <button class="primary" type="submit">Predict</button>
+    </form>
+
+    <section class="card">
+      <h2>Prediction</h2>
+      {% if error %}
+        <p class="error">{{ error }}</p>
+      {% elif result %}
+        <p class="verdict {{ 'good' if result.success_probability >= 0.5 else 'bad' }}">{{ result.verdict }}</p>
+        <div class="big">{{ '%.0f' % (result.success_probability * 100) }}%</div>
+        <p class="muted">Success probability from the soft-voting ensemble. Individual models:</p>
+        {% for name, p in result.models.items() %}
+          <div class="model">
+            <div class="model-head"><span>{{ name }}</span><strong>{{ '%.1f' % (p * 100) }}%</strong></div>
+            <div class="bar"><span style="width: {{ p * 100 }}%; background: {{ 'var(--accent)' if p >= 0.5 else 'var(--bad)' }}"></span></div>
+          </div>
+        {% endfor %}
+        <dl>
+          <dt>Main category</dt><dd>{{ result.main_category }}</dd>
+          <dt>Goal in USD</dt><dd>${{ '{:,.0f}'.format(result.usd_goal) }}</dd>
+        </dl>
+      {% else %}
+        <p class="muted">Fill in the campaign details, or pick an example, then press <strong>Predict</strong>.</p>
+        <p class="muted">Models: LightGBM (Optuna-tuned), Random Forest, Logistic Regression and a soft-voting ensemble,
+          trained on ~330k Kickstarter campaigns with MiniLM sentence embeddings of the project name.</p>
+      {% endif %}
+    </section>
+  </div>
+</main>
+<script>
+  document.querySelectorAll("[data-example]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const ex = JSON.parse(btn.dataset.example);
+      for (const key of ["name", "category", "currency", "country", "goal", "duration_days"]) {
+        document.getElementById(key).value = ex[key];
+      }
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+[project]
+name = "kickstarter-prediction"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Bhavith Kumar Yarava", email = "bhavithyarava@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.1.3",
+    "imbalanced-learn>=0.14.2",
+    "joblib==1.5.3",
+    "lightgbm>=4.7.0",
+    "numpy==2.4.6",
+    "optuna>=5.0.0",
+    "pandas==3.0.3",
+    "scikit-learn==1.9.0",
+    "sentence-transformers>=6.1.0",
+]
+
+[project.scripts]
+kickstarter-prediction = "kickstarter_prediction:main"
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "modal==1.6.0",
+]

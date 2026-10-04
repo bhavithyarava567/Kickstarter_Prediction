@@ -77,3 +77,24 @@ cd Kickstarter_Prediction
 ### **2️⃣Run the Script**
 ```
 python main_kickstarter.py
+
+```
+
+### **3️⃣ Train on Modal GPUs**
+```
+uv run modal setup                  # one-time login
+uv run modal run modal_app.py       # add --optuna-trials 3 for a quicker run
+uv run modal volume get kickstarter-outputs models .
+```
+`modal_app.py` computes the MiniLM name embeddings on a T4 GPU, then trains every model on an L4 GPU:
+LightGBM uses a CUDA build, while Logistic Regression, Random Forest and SMOTE run on the GPU through
+RAPIDS `cuml.accel`. The saved models are ordinary scikit-learn/LightGBM objects, so they load without a GPU.
+Models, the scaler, encoders and metrics are saved to the `kickstarter-outputs` Modal Volume.
+
+### **4️⃣ Run the Flask Demo**
+```
+uv run python flask_app.py          # http://127.0.0.1:5000
+```
+Enter a campaign (or pick an example) to see the success probability from each model.
+A JSON API is also available at `POST /api/predict` with the fields
+`name, category, currency, country, goal, duration_days, launch`.
