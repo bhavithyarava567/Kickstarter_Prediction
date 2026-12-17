@@ -7,8 +7,8 @@ Takes pre-launch campaign details, rebuilds the same features used in training
 (engineered columns + MiniLM name embeddings), and shows the success probability
 from each trained model (LightGBM, Random Forest, Logistic Regression, Ensemble).
 
-Setup:  uv run modal volume get kickstarter-outputs models ./models
-Run:    uv run python flask_app.py   ->  http://127.0.0.1:5000
+Setup:  uv run modal volume get kickstarter-outputs models .
+Run:    uv run python flask_app.py   ->  http://127.0.0.1:6060
 """
 
 import json
@@ -152,4 +152,4 @@ def api_predict():
 
 
 if __name__ == "__main__":
-    app.run(debug=False, port=int(os.environ.get("PORT", 5000)))
+    app.run(debug=False, port=int(os.environ.get("PORT", 6060)))

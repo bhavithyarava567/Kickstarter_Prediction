@@ -93,7 +93,7 @@ Models, the scaler, encoders and metrics are saved to the `kickstarter-outputs` 
 
 ### **4️⃣ Run the Flask Demo**
 ```
-uv run python flask_app.py          # http://127.0.0.1:5000
+uv run python flask_app.py          # http://127.0.0.1:6060
 ```
 Enter a campaign (or pick an example) to see the success probability from each model.
 A JSON API is also available at `POST /api/predict` with the fields
