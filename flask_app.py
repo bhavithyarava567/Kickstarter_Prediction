@@ -18,19 +18,82 @@ from datetime import datetime
 
 import joblib
 import numpy as np
-import pandas as pd
+import onnxruntime as ort
 from flask import Flask, jsonify, render_template, request
-from sentence_transformers import SentenceTransformer
+from huggingface_hub import hf_hub_download
+from tokenizers import Tokenizer
 
 MODELS_DIR = os.environ.get("MODELS_DIR", "models")
-DATA_FILE = os.environ.get("DATA_FILE", "ks_features_step2.csv")
-EMB_MODEL = "all-MiniLM-L6-v2"
+LOOKUPS_FILE = os.environ.get("LOOKUPS_FILE", "inference_lookups.json")
+EMB_MODEL_REPO = "sentence-transformers/all-MiniLM-L6-v2"
+EMB_MODEL_REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 MODEL_FILES = {
     "Ensemble": "ensemble.pkl",
     "LightGBM": "lightgbm_model.pkl",
     "Random Forest": "random_forest.pkl",
     "Logistic Regression": "logistic_regression.pkl",
 }
+
+
+class NameEmbedder:
+    def __init__(self):
+        tokenizer_path = hf_hub_download(
+            repo_id=EMB_MODEL_REPO,
+            filename="tokenizer.json",
+            revision=EMB_MODEL_REVISION,
+        )
+        model_path = hf_hub_download(
+            repo_id=EMB_MODEL_REPO,
+            filename="onnx/model.onnx",
+            revision=EMB_MODEL_REVISION,
+        )
+        self.tokenizer = Tokenizer.from_file(tokenizer_path)
+        self.tokenizer.no_padding()
+        self.tokenizer.enable_truncation(max_length=256)
+
+        options = ort.SessionOptions()
+        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(
+            model_path,
+            sess_options=options,
+            providers=["CPUExecutionProvider"],
+        )
+        self.input_names = {item.name for item in self.session.get_inputs()}
+        self.output_name = self.session.get_outputs()[0].name
+        self.pad_token_id = self.tokenizer.token_to_id("[PAD]")
+        if self.pad_token_id is None:
+            raise ValueError("MiniLM tokenizer is missing its [PAD] token")
+
+    def encode(self, texts):
+        encodings = [self.tokenizer.encode(text) for text in texts]
+        max_length = max(len(encoding.ids) for encoding in encodings)
+
+        def padded(values, fill):
+            return [value + [fill] * (max_length - len(value)) for value in values]
+
+        inputs = {
+            "input_ids": np.asarray(
+                padded([encoding.ids for encoding in encodings], self.pad_token_id),
+                dtype=np.int64,
+            ),
+            "attention_mask": np.asarray(
+                padded([encoding.attention_mask for encoding in encodings], 0),
+                dtype=np.int64,
+            ),
+        }
+        if "token_type_ids" in self.input_names:
+            inputs["token_type_ids"] = np.asarray(
+                padded([encoding.type_ids for encoding in encodings], 0),
+                dtype=np.int64,
+            )
+
+        hidden = self.session.run([self.output_name], inputs)[0]
+        mask = inputs["attention_mask"].astype(np.float32)[..., None]
+        pooled = (hidden * mask).sum(axis=1) / np.maximum(mask.sum(axis=1), 1e-9)
+        return pooled / np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-12)
+
 
 # Example campaigns to pre-fill the form during a demo
 EXAMPLES = [
@@ -44,34 +107,28 @@ EXAMPLES = [
 
 
 def load_artifacts():
-    """Load the scaler, encoders, feature order and every trained model saved by kickstarter_prediction.py."""
+    """Load preprocessing artifacts and the standalone trained models."""
     def path(name):
         return os.path.join(MODELS_DIR, name)
 
     with open(path("feature_columns.json")) as f:
         feature_columns = json.load(f)
     models = {label: joblib.load(path(fname)) for label, fname in MODEL_FILES.items()
-              if os.path.exists(path(fname))}
+              if label != "Ensemble" and os.path.exists(path(fname))}
     return joblib.load(path("scaler.pkl")), joblib.load(path("encoders.pkl")), feature_columns, models
 
 
 def load_lookups(encoders):
-    """
-    Build dropdown options plus two helpers from the training data:
-      - category -> main_category (most common pairing)
-      - currency -> approximate USD conversion rate (median of usd_goal_real / goal)
-    """
-    df = pd.read_csv(DATA_FILE, usecols=["category", "main_category", "currency", "goal", "usd_goal_real"])
-    main_cat = df.groupby("category")["main_category"].agg(lambda s: s.mode().iloc[0]).to_dict()
-    df = df[df["goal"] > 0]
-    usd_rate = (df["usd_goal_real"] / df["goal"]).groupby(df["currency"]).median().round(4).to_dict()
+    """Load precomputed category and currency lookup tables."""
+    with open(LOOKUPS_FILE) as f:
+        lookups = json.load(f)
     options = {col: sorted(enc.classes_.tolist()) for col, enc in encoders.items()}
-    return options, main_cat, usd_rate
+    return options, lookups["main_category_of"], lookups["usd_rate"]
 
 
 scaler, encoders, feature_columns, models = load_artifacts()
 options, main_category_of, usd_rate = load_lookups(encoders)
-embedder = SentenceTransformer(EMB_MODEL)
+embedder = NameEmbedder()
 
 app = Flask(__name__)
 
@@ -108,13 +165,23 @@ def build_features(form):
     emb = embedder.encode([name])[0]
     row.update({f"name_emb_{i}": float(v) for i, v in enumerate(emb)})
 
-    X = pd.DataFrame([row])[feature_columns]
+    X = np.asarray([[row[col] for col in feature_columns]], dtype=np.float64)
     return scaler.transform(X), main_category, usd_goal
 
 
 def predict(form):
     X, main_category, usd_goal = build_features(form)
-    probs = {label: float(model.predict_proba(X)[0, 1]) for label, model in models.items()}
+    model_probs = {label: float(model.predict_proba(X)[0, 1]) for label, model in models.items()}
+    probs = model_probs
+    if all(label in model_probs for label in ("LightGBM", "Random Forest", "Logistic Regression")):
+        probs = {
+            "Ensemble": float(np.mean([
+                model_probs["LightGBM"],
+                model_probs["Random Forest"],
+                model_probs["Logistic Regression"],
+            ])),
+            **model_probs,
+        }
     headline = probs.get("Ensemble", next(iter(probs.values())))
     return {
         "success_probability": headline,

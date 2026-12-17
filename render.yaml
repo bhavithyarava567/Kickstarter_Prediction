@@ -8,13 +8,19 @@ services:
       curl -fsSL https://github.com/git-lfs/git-lfs/releases/download/v3.7.1/git-lfs-linux-amd64-v3.7.1.tar.gz | tar -xz -C /tmp/git-lfs --strip-components=1
       export PATH="/tmp/git-lfs:$PATH"
       git lfs install --local
-      git lfs pull
-      pip install . gunicorn==23.0.0
+      git lfs pull --include="models/encoders.pkl,models/lightgbm_model.pkl,models/logistic_regression.pkl,models/random_forest.pkl,models/scaler.pkl"
+      pip install -r requirements-render.txt
     startCommand: gunicorn flask_app:app --bind 0.0.0.0:$PORT --workers 1 --threads 1 --timeout 120
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.16
       - key: MODELS_DIR
         value: models
-      - key: DATA_FILE
-        value: ks_features_step2.csv
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"
