@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: kickstarter-prediction
+    runtime: python
+    plan: free
+    buildCommand: git lfs pull && pip install . gunicorn==23.0.0
+    startCommand: gunicorn flask_app:app --bind 0.0.0.0:$PORT --workers 1 --threads 1 --timeout 120
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.16
+      - key: MODELS_DIR
+        value: models
+      - key: DATA_FILE
+        value: ks_features_step2.csv
