@@ -3,7 +3,13 @@ services:
     name: kickstarter-prediction
     runtime: python
     plan: free
-    buildCommand: git lfs pull && pip install . gunicorn==23.0.0
+    buildCommand: |
+      mkdir -p /tmp/git-lfs
+      curl -fsSL https://github.com/git-lfs/git-lfs/releases/download/v3.7.1/git-lfs-linux-amd64-v3.7.1.tar.gz | tar -xz -C /tmp/git-lfs --strip-components=1
+      export PATH="/tmp/git-lfs:$PATH"
+      git lfs install --local
+      git lfs pull
+      pip install . gunicorn==23.0.0
     startCommand: gunicorn flask_app:app --bind 0.0.0.0:$PORT --workers 1 --threads 1 --timeout 120
     envVars:
       - key: PYTHON_VERSION
